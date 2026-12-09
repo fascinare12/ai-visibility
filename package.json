@@ -1,0 +1,18 @@
+{
+  "name": "ai-visibility",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "cli": "node src/cli.js",
+    "migrate": "node src/cli.js migrate",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "latest",
+    "@electric-sql/pglite": "latest",
+    "@neondatabase/serverless": "latest",
+    "dotenv": "latest",
+    "openai": "latest"
+  }
+}

@@ -1,0 +1,165 @@
+#!/usr/bin/env node
+import "dotenv/config";
+import { parseArgs } from "node:util";
+import { migrate, query, one, close, dbKind } from "./db.js";
+import { importBrand, getReport } from "./brand.js";
+import { promptsFor, preview, execute, rescore, SIZES } from "./run.js";
+import { summarize, format } from "./report.js";
+import { engines } from "./engines/index.js";
+
+const HELP = `
+ai-visibility
+
+  migrate                               Create or update database tables
+  brand:import <file.json>              Load or update a brand profile
+  brands                                List brands and their reports
+  run --brand <slug> [options]          Preview a run; add --yes to execute it
+      --report <slug>                   Report plan (default: the brand's first)
+      --size pulse|standard|full        How many prompts (default: pulse)
+      --engines claude,chatgpt          Which engines (default: claude,chatgpt)
+      --repeats <n>                     Times to ask each prompt (default: 1)
+      --resume <run id>                 Continue a run, retrying failed answers
+      --note "<text>"                   Label for the run
+      --yes                             Spend the money and run it
+  report --brand <slug> [--run <id>] [--by-engine]
+                                        Summarize a run (default: the latest)
+  runs --brand <slug>                   List past runs
+  rescore --brand <slug>                Re-score stored answers after editing a brand profile (free)
+
+Engines: ${Object.keys(engines).join(", ")}
+`;
+
+const { values: opt, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    brand: { type: "string" },
+    report: { type: "string" },
+    size: { type: "string", default: "pulse" },
+    engines: { type: "string", default: "claude,chatgpt" },
+    repeats: { type: "string", default: "1" },
+    resume: { type: "string" },
+    note: { type: "string" },
+    run: { type: "string" },
+    yes: { type: "boolean", default: false },
+    "by-engine": { type: "boolean", default: false },
+  },
+});
+const [cmd, arg] = positionals;
+const money = (n) => (n == null ? "n/a" : `$${n.toFixed(2)}`);
+const need = (name) => {
+  if (!opt[name]) throw new Error(`Missing --${name}`);
+  return opt[name];
+};
+
+function printPreview(p, { brand, report }, size) {
+  console.log(`\nRun preview · ${brand.name} · ${report.name} (${report.country}/${report.language}) · ${size}`);
+  console.log(`  ${p.prompts} prompts across ${p.topics} topics (${p.neutral} neutral, ${p.branded} branded) × ${p.repeats} repeat(s)`);
+  console.log(`\n  Engine     Model                 Calls   Est. each   Est. total`);
+  for (const l of p.lines) {
+    const flags = [l.verified ? "" : "rates unverified", l.missingKey ? `needs ${l.missingKey}` : ""].filter(Boolean).join("; ");
+    console.log(
+      `  ${l.label.padEnd(10)} ${l.model.padEnd(21)} ${String(l.calls).padStart(5)}   ${money(l.perCall).padStart(9)}   ${money(l.total).padStart(10)}${flags ? `   (${flags})` : ""}`,
+    );
+  }
+  console.log(`\n  Total: ${p.totalCalls} calls, estimated ${money(p.total)}. Estimates are rough; actual cost is recorded per answer.`);
+}
+
+async function main() {
+  switch (cmd) {
+    case "migrate": {
+      const n = await migrate();
+      console.log(`Database ready (${await dbKind()}, ${n} statements).`);
+      break;
+    }
+    case "brand:import": {
+      if (!arg) throw new Error("Usage: brand:import <file.json>");
+      await migrate();
+      const s = await importBrand(arg);
+      console.log(`Imported ${s.slug}: ${s.entities} brands tracked, ${s.reports} report(s), ${s.topics} topics, ${s.added} prompts added, ${s.retired} retired.`);
+      break;
+    }
+    case "brands": {
+      const rows = await query(
+        `SELECT b.slug, b.name, r.slug AS report, r.country, r.language,
+                (SELECT count(*)::int FROM prompts p JOIN topics t ON t.id = p.topic_id WHERE t.report_id = r.id AND p.active) AS prompts
+         FROM brands b LEFT JOIN reports r ON r.brand_id = b.id ORDER BY b.slug, r.id`,
+      );
+      for (const r of rows) console.log(`${r.slug.padEnd(16)} ${r.name.padEnd(28)} ${String(r.report ?? "-").padEnd(14)} ${r.country ?? ""}/${r.language ?? ""}  ${r.prompts ?? 0} prompts`);
+      if (!rows.length) console.log("No brands yet.");
+      break;
+    }
+    case "run": {
+      const ctx = await getReport(need("brand"), opt.report);
+      let size = opt.size;
+      let engineIds = opt.engines.split(",").map((s) => s.trim()).filter(Boolean);
+      let repeats = Math.max(1, parseInt(opt.repeats, 10) || 1);
+      if (opt.resume) {
+        const prev = await one(`SELECT * FROM runs WHERE id = $1 AND report_id = $2`, [Number(opt.resume), ctx.report.id]);
+        if (!prev) throw new Error(`Run ${opt.resume} does not belong to this report`);
+        ({ size, repeats } = prev);
+        engineIds = prev.engines;
+      }
+      const prompts = await promptsFor(ctx.report.id, size);
+      if (!prompts.length) throw new Error("This report has no active prompts for that size.");
+      const p = preview({ prompts, engineIds, repeats });
+      printPreview(p, ctx, size);
+      if (!opt.yes) {
+        console.log(`\n  Nothing was sent. Add --yes to run it.`);
+        break;
+      }
+      let n = 0;
+      const res = await execute({
+        ...ctx, prompts, engineIds, repeats, size, note: opt.note,
+        resumeRunId: opt.resume ? Number(opt.resume) : undefined,
+        onProgress: (e) => {
+          n++;
+          const tag = e.ok ? "ok  " : "FAIL";
+          console.log(`  [${n}] ${tag} ${e.engine.padEnd(8)} ${e.prompt.text.slice(0, 70)}${e.ok ? "" : `\n        ${String(e.error?.message ?? e.error).slice(0, 300)}`}`);
+        },
+      });
+      console.log(`\nRun ${res.runId} finished${res.errors ? ` with ${res.errors} failed answer(s). Retry them with --resume ${res.runId} --yes` : ""}.`);
+      console.log(format(await summarize({ runId: res.runId, entities: ctx.entities })));
+      break;
+    }
+    case "report": {
+      const ctx = await getReport(need("brand"), opt.report);
+      const run = opt.run
+        ? await one(`SELECT * FROM runs WHERE id = $1 AND report_id = $2`, [Number(opt.run), ctx.report.id])
+        : await one(`SELECT * FROM runs WHERE report_id = $1 ORDER BY id DESC LIMIT 1`, [ctx.report.id]);
+      if (!run) throw new Error("No runs yet for this report.");
+      console.log(format(await summarize({ runId: run.id, entities: ctx.entities })));
+      if (opt["by-engine"]) {
+        for (const e of run.engines) console.log(format(await summarize({ runId: run.id, entities: ctx.entities, engine: e })));
+      }
+      break;
+    }
+    case "runs": {
+      const ctx = await getReport(need("brand"), opt.report);
+      const rows = await query(
+        `SELECT r.*, (SELECT count(*)::int FROM answers a WHERE a.run_id = r.id AND a.status = 'ok') AS ok,
+                (SELECT coalesce(sum(cost_usd),0)::float FROM answers a WHERE a.run_id = r.id) AS cost
+         FROM runs r WHERE r.report_id = $1 ORDER BY r.id`,
+        [ctx.report.id],
+      );
+      for (const r of rows) console.log(`#${r.id}  ${new Date(r.started_at).toISOString().slice(0, 16)}  ${r.size.padEnd(8)} ${r.engines.join(",").padEnd(18)} ${r.status.padEnd(8)} ${r.ok} answers  ${money(r.cost)}  ${r.note ?? ""}`);
+      if (!rows.length) console.log("No runs yet.");
+      break;
+    }
+    case "rescore": {
+      const ctx = await getReport(need("brand"), opt.report);
+      const n = await rescore({ reportId: ctx.report.id, entities: ctx.entities });
+      console.log(`Re-scored ${n} stored answers. No engines were called.`);
+      break;
+    }
+    default:
+      console.log(HELP);
+      if (cmd && !Object.keys(SIZES).includes(cmd)) process.exitCode = 1;
+  }
+}
+
+main()
+  .catch((err) => {
+    console.error(`Error: ${err.message}`);
+    process.exitCode = 1;
+  })
+  .finally(close);

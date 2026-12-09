@@ -1,0 +1,105 @@
+CREATE TABLE IF NOT EXISTS brands (
+  id SERIAL PRIMARY KEY,
+  slug TEXT UNIQUE NOT NULL,
+  name TEXT NOT NULL,
+  website TEXT,
+  profile JSONB NOT NULL DEFAULT '{}',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- The brand itself (is_self) and each competitor it is ranked against.
+CREATE TABLE IF NOT EXISTS entities (
+  id SERIAL PRIMARY KEY,
+  brand_id INT NOT NULL REFERENCES brands(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  aliases JSONB NOT NULL DEFAULT '[]',
+  domains JSONB NOT NULL DEFAULT '[]',
+  is_self BOOLEAN NOT NULL DEFAULT false,
+  UNIQUE (brand_id, name)
+);
+
+-- A report plan: one business question, one market.
+CREATE TABLE IF NOT EXISTS reports (
+  id SERIAL PRIMARY KEY,
+  brand_id INT NOT NULL REFERENCES brands(id) ON DELETE CASCADE,
+  slug TEXT NOT NULL,
+  name TEXT NOT NULL,
+  question TEXT,
+  country TEXT NOT NULL DEFAULT 'US',
+  language TEXT NOT NULL DEFAULT 'en',
+  UNIQUE (brand_id, slug)
+);
+
+CREATE TABLE IF NOT EXISTS topics (
+  id SERIAL PRIMARY KEY,
+  report_id INT NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  position INT NOT NULL DEFAULT 0,
+  UNIQUE (report_id, name)
+);
+
+-- Prompt text is immutable so runs stay comparable over time.
+-- To change a prompt, retire it (active = false) and add a new one.
+-- tier: 1 = pulse, 2 = standard, 3 = full. A run of size N uses tier <= N.
+CREATE TABLE IF NOT EXISTS prompts (
+  id SERIAL PRIMARY KEY,
+  topic_id INT NOT NULL REFERENCES topics(id) ON DELETE CASCADE,
+  text TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'neutral',
+  tier INT NOT NULL DEFAULT 3,
+  active BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (topic_id, text)
+);
+
+CREATE TABLE IF NOT EXISTS runs (
+  id SERIAL PRIMARY KEY,
+  report_id INT NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+  size TEXT NOT NULL,
+  engines JSONB NOT NULL,
+  repeats INT NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'running',
+  est_cost_usd NUMERIC,
+  note TEXT,
+  started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  finished_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS answers (
+  id SERIAL PRIMARY KEY,
+  run_id INT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+  prompt_id INT NOT NULL REFERENCES prompts(id),
+  engine TEXT NOT NULL,
+  model TEXT,
+  repeat_idx INT NOT NULL DEFAULT 0,
+  status TEXT NOT NULL,
+  text TEXT,
+  raw JSONB,
+  input_tokens INT,
+  output_tokens INT,
+  searches INT,
+  cost_usd NUMERIC,
+  latency_ms INT,
+  error TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (run_id, prompt_id, engine, repeat_idx)
+);
+
+-- cited = the engine attached this source to its answer; otherwise it was only read.
+CREATE TABLE IF NOT EXISTS answer_sources (
+  id SERIAL PRIMARY KEY,
+  answer_id INT NOT NULL REFERENCES answers(id) ON DELETE CASCADE,
+  url TEXT NOT NULL,
+  domain TEXT NOT NULL,
+  title TEXT,
+  cited BOOLEAN NOT NULL DEFAULT false
+);
+
+CREATE TABLE IF NOT EXISTS answer_mentions (
+  id SERIAL PRIMARY KEY,
+  answer_id INT NOT NULL REFERENCES answers(id) ON DELETE CASCADE,
+  entity_id INT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+  count INT NOT NULL,
+  first_pos INT NOT NULL,
+  UNIQUE (answer_id, entity_id)
+);
