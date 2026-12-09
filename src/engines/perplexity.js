@@ -5,13 +5,31 @@ export const label = "Perplexity";
 export const envKey = "PERPLEXITY_API_KEY";
 export const model = () => process.env.PERPLEXITY_MODEL || "perplexity/sonar";
 
+let queue = Promise.resolve();
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function send(prompt) {
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch("https://api.perplexity.ai/v1/agent", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${process.env.PERPLEXITY_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ model: model(), effort: "fast", input: prompt, tools: [{ type: "web_search" }] }),
+    });
+    const body = await res.json().catch(() => null);
+    if (res.status === 429 && attempt < 5) {
+      const after = Number(res.headers.get("retry-after"));
+      await wait(after > 0 ? Math.min(after, 90) * 1000 : 15000 * (attempt + 1));
+      continue;
+    }
+    await wait(1500);
+    return { res, body };
+  }
+}
+
 export async function ask(prompt) {
-  const res = await fetch("https://api.perplexity.ai/v1/agent", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${process.env.PERPLEXITY_API_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model: model(), effort: "fast", input: prompt, tools: [{ type: "web_search" }] }),
-  });
-  const body = await res.json().catch(() => null);
+  // New accounts have a low requests-per-minute limit, so calls go one at a
+  // time, spaced out, and a rate-limit reply is retried after a wait.
+  const { res, body } = await (queue = queue.catch(() => {}).then(() => send(prompt)));
   if (!res.ok) throw new Error(`Perplexity ${res.status}: ${JSON.stringify(body)?.slice(0, 500)}`);
 
   const out = {

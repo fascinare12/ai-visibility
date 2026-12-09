@@ -24,6 +24,7 @@ ai-visibility
       --engines claude,chatgpt          Which engines (default: claude,chatgpt)
       --repeats <n>                     Times to ask each prompt (default: 1)
       --resume <run id>                 Continue a run, retrying failed answers
+      --add-engines <a,b>               With --resume: add engines to that run
       --note "<text>"                   Label for the run
       --yes                             Spend the money and run it
   report --brand <slug> [--run <id>] [--by-engine]
@@ -46,6 +47,7 @@ const { values: opt, positionals } = parseArgs({
     engines: { type: "string", default: "claude,chatgpt" },
     repeats: { type: "string", default: "1" },
     resume: { type: "string" },
+    "add-engines": { type: "string" },
     note: { type: "string" },
     run: { type: "string" },
     yes: { type: "boolean", default: false },
@@ -103,11 +105,18 @@ async function main() {
       let size = opt.size;
       let engineIds = opt.engines.split(",").map((s) => s.trim()).filter(Boolean);
       let repeats = Math.max(1, parseInt(opt.repeats, 10) || 1);
+      let addTo = null;
       if (opt.resume) {
         const prev = await one(`SELECT * FROM runs WHERE id = $1 AND report_id = $2`, [Number(opt.resume), ctx.report.id]);
         if (!prev) throw new Error(`Run ${opt.resume} does not belong to this report`);
         ({ size, repeats } = prev);
         engineIds = prev.engines;
+        if (opt["add-engines"]) {
+          // Add engines to an existing run so they compare side by side with the others.
+          engineIds = opt["add-engines"].split(",").map((s) => s.trim()).filter((e) => e && !prev.engines.includes(e));
+          if (!engineIds.length) throw new Error("Those engines are already in this run.");
+          addTo = prev;
+        }
       }
       const prompts = await promptsFor(ctx.report.id, size);
       if (!prompts.length) throw new Error("This report has no active prompts for that size.");
@@ -116,6 +125,9 @@ async function main() {
       if (!opt.yes) {
         console.log(`\n  Nothing was sent. Add --yes to run it.`);
         break;
+      }
+      if (addTo) {
+        await query(`UPDATE runs SET engines = $2::jsonb WHERE id = $1`, [addTo.id, JSON.stringify([...addTo.engines, ...engineIds])]);
       }
       let n = 0;
       const res = await execute({
