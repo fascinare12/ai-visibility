@@ -23,7 +23,7 @@ export const pricing = {
     inputPerMTok: 2,
     outputPerMTok: 12,
     perSearch: 0.014,
-    typical: { inputTokens: 8000, outputTokens: 1200, searches: 3 },
+    typical: { inputTokens: 8000, outputTokens: 2200, searches: 14 }, // two live checks ran 14 and 15 searches
   },
   perplexity: {
     verified: true, // perplexity/sonar on the Agent API, Dec 2026; the API also returns its own cost
