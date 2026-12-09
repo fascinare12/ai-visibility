@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { listBrands, loadContext, loadOverview } from "../../lib/data.js";
+import { loadAssessments } from "../../src/assess.js";
 import { Header, Filters, Empty, Rate, pct } from "../ui.js";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +12,10 @@ export default async function Overview({ params, searchParams }) {
   if (!ctx) notFound();
   if (!ctx.run) return <Empty ctx={ctx} brands={brands} />;
 
-  const { summary: s, comparison, engine } = await loadOverview(ctx, sp.engine);
+  const [{ summary: s, comparison, engine }, assessed] = await Promise.all([loadOverview(ctx, sp.engine), loadAssessments(ctx.run.id)]);
+  const judged = assessed.rows.filter((r) => !engine || r.engine === engine);
+  const positive = judged.filter((r) => r.sentiment === "positive").length;
+  const negative = judged.filter((r) => r.sentiment === "negative").length;
   const c = s.counts;
   const self = s.self;
 
@@ -53,6 +57,15 @@ export default async function Overview({ params, searchParams }) {
           <div className="label">Rank by mentions</div>
           <div className="value">{c.ok ? `#${self.rank}` : "n/a"}</div>
           <div className="detail">of {self.of} tracked brands</div>
+        </div>
+        <div className="tile">
+          <div className="label">AI perception</div>
+          <div className="value">{judged.length ? pct(positive / judged.length) : "n/a"}</div>
+          <div className="detail">
+            {judged.length
+              ? `positive in ${positive} of ${judged.length} answers naming the brand; ${negative} negative`
+              : "Not assessed yet for this run"}
+          </div>
         </div>
       </div>
 

@@ -6,6 +6,7 @@ import { importBrand, getReport } from "./brand.js";
 import { promptsFor, preview, execute, rescore, SIZES } from "./run.js";
 import { summarize, format, compareEngines, formatComparison } from "./report.js";
 import { engines } from "./engines/index.js";
+import { pending, assess, scoringModel, EST_PER_ANSWER } from "./assess.js";
 
 // .env.local (written by Vercel) holds the hosted database address; .env holds
 // engine keys. An empty DATABASE_URL= line in .env must not mask the real one.
@@ -28,6 +29,9 @@ ai-visibility
   report --brand <slug> [--run <id>] [--by-engine]
                                         Summarize a run (default: the latest)
   runs --brand <slug>                   List past runs
+  assess --brand <slug> [--run <id>] [--redo] [--yes]
+                                        Score sentiment and check claims against verified facts
+                                        (uses AI; previews the cost first)
   rescore --brand <slug>                Re-score stored answers after editing a brand profile (free)
 
 Engines: ${Object.keys(engines).join(", ")}
@@ -45,6 +49,8 @@ const { values: opt, positionals } = parseArgs({
     note: { type: "string" },
     run: { type: "string" },
     yes: { type: "boolean", default: false },
+    redo: { type: "boolean", default: false },
+    limit: { type: "string" },
     "by-engine": { type: "boolean", default: false },
   },
 });
@@ -149,6 +155,29 @@ async function main() {
       );
       for (const r of rows) console.log(`#${r.id}  ${new Date(r.started_at).toISOString().slice(0, 16)}  ${r.size.padEnd(8)} ${r.engines.join(",").padEnd(18)} ${r.status.padEnd(8)} ${r.ok} answers  ${money(r.cost)}  ${r.note ?? ""}`);
       if (!rows.length) console.log("No runs yet.");
+      break;
+    }
+    case "assess": {
+      await migrate();
+      const ctx = await getReport(need("brand"), opt.report);
+      const self = ctx.entities.find((e) => e.is_self);
+      const all = await pending({ brandId: ctx.brand.id, selfId: self.id, runId: opt.run ? Number(opt.run) : undefined, redo: opt.redo });
+      const todo = opt.limit ? all.slice(0, Math.max(1, parseInt(opt.limit, 10) || 1)) : all;
+      const facts = ctx.brand.profile?.facts ?? [];
+      console.log(`\nAssessment preview · ${ctx.brand.name}`);
+      console.log(`  ${todo.length} answers name the brand and ${opt.redo ? "will be re-assessed" : "are not yet assessed"}`);
+      console.log(`  Verified facts on file: ${facts.length}${facts.length ? "" : "  (every claim will come back unverified until facts are added)"}`);
+      console.log(`  Model ${scoringModel()} · estimated $${(todo.length * EST_PER_ANSWER).toFixed(2)}`);
+      if (!todo.length) break;
+      if (!opt.yes) {
+        console.log(`\n  Nothing was sent. Add --yes to run it.`);
+        break;
+      }
+      const res = await assess({
+        brand: ctx.brand, answers: todo,
+        onProgress: (e) => console.log(e.ok ? `  ok   #${e.answer.id} ${e.answer.engine.padEnd(8)} ${e.out.sentiment.padEnd(8)} ${e.out.claims.length} claims` : `  FAIL #${e.answer.id} ${String(e.error?.message ?? e.error).slice(0, 300)}`),
+      });
+      console.log(`\nAssessed ${res.done} answers${res.failed ? `, ${res.failed} failed` : ""}. Actual cost $${res.cost.toFixed(2)}.`);
       break;
     }
     case "rescore": {

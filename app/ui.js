@@ -1,4 +1,5 @@
 // Small shared pieces for the dashboard pages (server components).
+import BrandSwitcher from "./brand-switcher.js";
 
 export const pct = (v) => (v == null ? "n/a" : `${Math.round(v * 100)}%`);
 export const ratio = (n, d) => (d ? n / d : null);
@@ -39,16 +40,14 @@ export function Header({ ctx, tab, brands }) {
             {report ? `${report.name} · ${report.country}/${report.language}` : "No report plan yet"}
           </p>
         </div>
-        <div className="muted">
-          {brands.filter((b) => b.slug !== brand.slug).map((b) => (
-            <a key={b.slug} href={`/${b.slug}`} style={{ marginLeft: 12 }}>{b.name}</a>
-          ))}
-        </div>
+        <BrandSwitcher brands={brands} current={brand.slug} />
       </header>
       <nav className="tabs">
         <a href={`/${brand.slug}${q}`} className={tab === "overview" ? "on" : ""}>Brand perception</a>
         <a href={`/${brand.slug}/topics${q}`} className={tab === "topics" ? "on" : ""}>Topics &amp; prompts</a>
         <a href={`/${brand.slug}/sources${q}`} className={tab === "sources" ? "on" : ""}>Sources</a>
+        <a href={`/${brand.slug}/accuracy${q}`} className={tab === "accuracy" ? "on" : ""}>Accuracy</a>
+        <a href={`/${brand.slug}/trends${q}`} className={tab === "trends" ? "on" : ""}>Trends</a>
       </nav>
     </>
   );

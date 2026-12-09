@@ -5,18 +5,18 @@ const pct = (n, d) => (d ? `${Math.round((100 * n) / d)}%` : "n/a");
 
 // Summary of one run, optionally limited to one engine. Rates are over
 // answers that completed; errored and refused answers are counted separately.
-export async function summarize({ runId, entities, engine }) {
+export async function summarize({ runId, entities, engine, tierMax }) {
   const run = await one(`SELECT * FROM runs WHERE id = $1`, [runId]);
   if (!run) throw new Error(`No run ${runId}`);
   const where = engine ? `AND a.engine = $2` : ``;
   const args = engine ? [runId, engine] : [runId];
 
-  const answers = await query(
-    `SELECT a.id, a.engine, a.model, a.status, a.cost_usd, p.kind, t.name AS topic
+  const answers = (await query(
+    `SELECT a.id, a.engine, a.model, a.status, a.cost_usd, p.kind, p.tier, t.name AS topic
      FROM answers a JOIN prompts p ON p.id = a.prompt_id JOIN topics t ON t.id = p.topic_id
      WHERE a.run_id = $1 ${where}`,
     args,
-  );
+  )).filter((a) => !tierMax || a.tier <= tierMax);
   const ok = answers.filter((a) => a.status === "ok");
   const okIds = new Set(ok.map((a) => a.id));
   const mentions = (await query(
@@ -201,4 +201,56 @@ export function formatComparison({ rows, flags }) {
     for (const f of flags) L.push(`   • ${f.text}`);
   }
   return L.join("\n");
+}
+
+// One row per run and engine, scored on the pulse panel only (tier 1), so a
+// pulse run and a full run of the same report are directly comparable.
+export async function trends({ reportId, entities }) {
+  const runs = await query(`SELECT id, size, engines, repeats, note, started_at FROM runs WHERE report_id = $1 ORDER BY id`, [reportId]);
+  const points = [];
+  for (const run of runs) {
+    for (const engine of run.engines) {
+      const s = await summarize({ runId: run.id, entities, engine, tierMax: 1 });
+      const c = s.counts;
+      if (!c.ok) continue;
+      points.push({
+        runId: run.id,
+        date: run.started_at,
+        size: run.size,
+        note: run.note,
+        engine,
+        models: s.models,
+        answers: c.ok,
+        neutral: c.neutral,
+        discoveryN: s.self.mentionedNeutral,
+        discovery: c.neutral ? s.self.mentionedNeutral / c.neutral : null,
+        citedN: s.self.cited,
+        cited: s.self.cited / c.ok,
+        rank: s.self.rank,
+        of: s.self.of,
+      });
+    }
+  }
+  return { runs, points };
+}
+
+// How consistently each pulse prompt names the brand on each engine, across
+// every repeat and run. One miss is noise; a prompt that never names the
+// brand over several readings is a stable gap.
+export async function stability({ reportId, selfId }) {
+  const rows = await query(
+    `SELECT p.id AS prompt_id, p.text, p.kind, t.name AS topic, t.position, a.engine,
+            count(*)::int AS readings, count(m.id)::int AS named
+     FROM answers a JOIN runs r ON r.id = a.run_id
+     JOIN prompts p ON p.id = a.prompt_id JOIN topics t ON t.id = p.topic_id
+     LEFT JOIN answer_mentions m ON m.answer_id = a.id AND m.entity_id = $2
+     WHERE r.report_id = $1 AND a.status = 'ok' AND p.tier = 1 AND p.active
+     GROUP BY p.id, p.text, p.kind, t.name, t.position, a.engine
+     ORDER BY t.position, p.id, a.engine`,
+    [reportId, selfId],
+  );
+  return rows.map((r) => ({
+    ...r,
+    verdict: r.readings < 2 ? "single" : r.named === r.readings ? "always" : r.named === 0 ? "never" : "varies",
+  }));
 }

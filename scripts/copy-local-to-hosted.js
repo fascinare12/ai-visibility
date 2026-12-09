@@ -17,7 +17,7 @@ await close();
 
 const sql = neon(url);
 const local = new PGlite(process.env.LOCAL_DB_DIR || path.join(os.homedir(), ".ai-visibility", "pg"));
-const TABLES = ["brands", "entities", "reports", "topics", "prompts", "runs", "answers", "answer_sources", "answer_mentions"];
+const TABLES = ["brands", "entities", "reports", "topics", "prompts", "runs", "answers", "answer_sources", "answer_mentions", "answer_assessments"];
 
 const existing = await sql.query(`SELECT count(*)::int AS n FROM brands`);
 if (existing[0].n > 0) throw new Error("Hosted database already has data; nothing copied.");

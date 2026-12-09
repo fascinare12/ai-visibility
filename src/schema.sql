@@ -103,3 +103,17 @@ CREATE TABLE IF NOT EXISTS answer_mentions (
   first_pos INT NOT NULL,
   UNIQUE (answer_id, entity_id)
 );
+
+-- AI-read scoring of an answer that names the brand: portrayal, and each
+-- claim checked against the brand's verified-facts sheet.
+CREATE TABLE IF NOT EXISTS answer_assessments (
+  id SERIAL PRIMARY KEY,
+  answer_id INT NOT NULL UNIQUE REFERENCES answers(id) ON DELETE CASCADE,
+  sentiment TEXT NOT NULL,
+  sentiment_reason TEXT,
+  claims JSONB NOT NULL DEFAULT '[]',
+  facts_count INT NOT NULL DEFAULT 0,
+  model TEXT,
+  cost_usd NUMERIC,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
