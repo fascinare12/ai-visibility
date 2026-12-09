@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import fs from "node:fs";
 import { migrate, query, one, close, dbKind } from "./db.js";
 import { exportBrand } from "./settings.js";
+import { analyze, digest, strategyModel, EST_STRATEGY_COST } from "./strategy.js";
 import { importBrand, getReport } from "./brand.js";
 import { promptsFor, preview, execute, rescore, SIZES } from "./run.js";
 import { summarize, format, compareEngines, formatComparison } from "./report.js";
@@ -35,6 +36,9 @@ ai-visibility
   runs --brand <slug>                   List past runs
   assess --brand <slug> [--run <id>] [--redo] [--yes]
                                         Score sentiment and check claims against verified facts
+                                        (uses AI; previews the cost first)
+  analyze --brand <slug> [--run <id>] [--yes]
+                                        Write the strategic analysis and action list for a run
                                         (uses AI; previews the cost first)
   rescore --brand <slug>                Re-score stored answers after editing a brand profile (free)
 
@@ -209,6 +213,25 @@ async function main() {
         onProgress: (e) => console.log(e.ok ? `  ok   #${e.answer.id} ${e.answer.engine.padEnd(8)} ${e.out.sentiment.padEnd(8)} ${e.out.claims.length} claims` : `  FAIL #${e.answer.id} ${String(e.error?.message ?? e.error).slice(0, 300)}`),
       });
       console.log(`\nAssessed ${res.done} answers${res.failed ? `, ${res.failed} failed` : ""}. Actual cost $${res.cost.toFixed(2)}.`);
+      break;
+    }
+    case "analyze": {
+      await migrate();
+      const ctx = await getReport(need("brand"), opt.report);
+      const run = opt.run
+        ? await one(`SELECT * FROM runs WHERE id = $1 AND report_id = $2`, [Number(opt.run), ctx.report.id])
+        : await one(`SELECT * FROM runs WHERE report_id = $1 ORDER BY id DESC LIMIT 1`, [ctx.report.id]);
+      if (!run) throw new Error("No run to analyze.");
+      const d = await digest({ ...ctx, run });
+      console.log(`\nAnalysis preview · ${ctx.brand.name} · run #${run.id}`);
+      console.log(`  Reads ${d.prompts.length} prompts across ${Object.keys(d.engines).length} engines, ${d.claims_engines_make_about_brand.length} claims, ${d.sites_cited_when_brand_is_left_out.length + d.sites_cited_when_brand_is_named.length} sites`);
+      console.log(`  Data sent: about ${Math.round(JSON.stringify(d).length / 4000)}k tokens · model ${strategyModel()} · estimated $${EST_STRATEGY_COST.toFixed(2)}`);
+      if (!opt.yes) {
+        console.log(`\n  Nothing was sent. Add --yes to run it.`);
+        break;
+      }
+      const res = await analyze({ ...ctx, run });
+      console.log(`\nWrote ${res.findings} findings and ${res.actions} actions. Actual cost $${res.cost.toFixed(2)}.`);
       break;
     }
     case "rescore": {

@@ -48,6 +48,8 @@ export function Header({ ctx, tab, brands }) {
         <a href={`/${brand.slug}/sources${q}`} className={tab === "sources" ? "on" : ""}>Sources</a>
         <a href={`/${brand.slug}/accuracy${q}`} className={tab === "accuracy" ? "on" : ""}>Accuracy</a>
         <a href={`/${brand.slug}/trends${q}`} className={tab === "trends" ? "on" : ""}>Trends</a>
+        <a href={`/${brand.slug}/strategy${q}`} className={tab === "strategy" ? "on" : ""}>Strategy</a>
+        <a href={`/${brand.slug}/actions${report ? `?report=${report.slug}` : ""}`} className={tab === "actions" ? "on" : ""}>Actions</a>
         <a href={`/${brand.slug}/settings${report ? `?report=${report.slug}` : ""}`} className={tab === "settings" ? "on" : ""}>Settings</a>
       </nav>
     </>

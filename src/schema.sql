@@ -132,3 +132,38 @@ CREATE TABLE IF NOT EXISTS brand_drafts (
   brand_slug TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- A written read-out of one run: headline, summary, findings with evidence.
+CREATE TABLE IF NOT EXISTS analyses (
+  id SERIAL PRIMARY KEY,
+  brand_id INT NOT NULL REFERENCES brands(id) ON DELETE CASCADE,
+  report_id INT NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+  run_id INT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+  content JSONB NOT NULL,
+  model TEXT,
+  cost_usd NUMERIC,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Things to do about what a run found. source: 'analysis' or 'manual'.
+-- status: open, in_progress, done, dismissed.
+CREATE TABLE IF NOT EXISTS actions (
+  id SERIAL PRIMARY KEY,
+  brand_id INT NOT NULL REFERENCES brands(id) ON DELETE CASCADE,
+  report_id INT NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+  run_id INT REFERENCES runs(id) ON DELETE SET NULL,
+  analysis_id INT REFERENCES analyses(id) ON DELETE SET NULL,
+  position INT NOT NULL DEFAULT 0,
+  title TEXT NOT NULL,
+  type TEXT NOT NULL DEFAULT 'other',
+  priority TEXT NOT NULL DEFAULT 'medium',
+  why TEXT,
+  how TEXT,
+  target TEXT,
+  evidence JSONB NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'open',
+  notes TEXT,
+  source TEXT NOT NULL DEFAULT 'analysis',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);

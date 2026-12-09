@@ -89,14 +89,14 @@ export default async function Topics({ params, searchParams }) {
         </p>
         {shown.length ? null : <p className="muted">No prompts match these filters.</p>}
         {shown.map((p) => (
-          <details key={p.id}>
+          <details key={p.id} id={`p${p.id}`} open={String(p.id) === sp.open}>
             <summary>
               {p.answers.map((a) => (
                 <span key={a.id} className={`pill ${a.mentionsSelf ? "yes" : ""}`} title={a.mentionsSelf ? "Named the brand" : "Did not name the brand"}>
                   {a.mentionsSelf ? "✓" : "✗"} {a.engine}
                 </span>
               ))}
-              {p.text} <span className="muted">· {p.topic} · {p.kind}</span>
+              {p.text} <span className="muted">· {p.topic} · {p.kind} · #{p.id}</span>
             </summary>
             {p.answers.map((a) => (
               <div key={a.id} className="engine-block">

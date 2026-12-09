@@ -128,3 +128,18 @@ ol.steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
 }
 .ok-note { background: var(--self-bg); border: 1px solid var(--bar); border-radius: 10px; padding: 10px 14px; margin: 0 0 16px; }
 details summary { cursor: pointer; color: var(--text-secondary); margin: 6px 0; }
+nav.tabs { flex-wrap: wrap; }
+h2.headline { font-size: 20px; line-height: 1.3; margin: 8px 0; }
+.finding { padding: 12px 0; border-top: 1px solid var(--border); }
+.finding:first-of-type { border-top: 0; }
+.finding p, .action p { margin: 4px 0; }
+.evidence { font-size: 12px; }
+details:target > summary { background: var(--self-bg); }
+.action { padding: 14px 0; border-top: 1px solid var(--border); }
+.action.done, .action.dismissed { opacity: 0.65; }
+.action-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.action-edit { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-top: 8px; }
+.action-edit label { display: grid; gap: 2px; font-size: 12px; color: var(--text-secondary); }
+.action-edit label.grow { flex: 1 1 240px; }
+.action-edit input { width: 100%; color: var(--text-primary); }
+a.button-link { border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; background: var(--surface-1); text-decoration: none; font-weight: 600; color: var(--text-primary); }
