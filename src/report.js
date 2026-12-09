@@ -78,6 +78,7 @@ export async function summarize({ runId, entities, engine }) {
       ok: ok.length,
       errors: answers.filter((a) => a.status === "error").length,
       refused: answers.filter((a) => a.status === "refused").length,
+      noAnswer: answers.filter((a) => a.status === "no_answer").length,
       neutral,
       branded,
     },
@@ -105,7 +106,7 @@ export function format(s) {
   const L = [];
   L.push(`\n=== Run ${s.run.id} · ${s.run.size} · ${s.engine} ===`);
   L.push(`Models: ${s.models.join(", ") || "n/a"}   Actual cost: $${s.cost.toFixed(2)}`);
-  L.push(`Answers: ${c.ok} completed of ${c.answers} (${c.errors} errors, ${c.refused} refused) · ${c.neutral} neutral, ${c.branded} branded`);
+  L.push(`Answers: ${c.ok} completed of ${c.answers} (${c.errors} errors, ${c.refused} refused, ${c.noAnswer} with no AI answer shown) · ${c.neutral} neutral, ${c.branded} branded`);
   L.push(``);
   L.push(`${s.self.name}`);
   L.push(`  Mentioned, all prompts:      ${s.self.mentioned}/${c.ok} (${pct(s.self.mentioned, c.ok)})`);
@@ -129,5 +130,75 @@ export function format(s) {
   L.push(`Top source domains (${s.sourcesTotal} sources in total)`);
   L.push(`  Cited  Read   Domain`);
   for (const d of s.topDomains) L.push(`  ${String(d.cited).padStart(5)}  ${String(d.considered).padStart(4)}   ${d.domain}`);
+  return L.join("\n");
+}
+
+// Side-by-side figures per engine, plus flags where engines tell different
+// stories. A blended number can hide an engine that never surfaces the brand.
+export const DISAGREE = { ratePoints: 25, rankPlaces: 3, minAnswers: 5 };
+
+export async function compareEngines({ runId, entities }) {
+  const run = await one(`SELECT engines FROM runs WHERE id = $1`, [runId]);
+  if (!run) throw new Error(`No run ${runId}`);
+  const rows = [];
+  for (const engine of run.engines) {
+    const s = await summarize({ runId, entities, engine });
+    const c = s.counts;
+    rows.push({
+      engine,
+      models: s.models,
+      answers: c.ok,
+      noAnswer: c.noAnswer,
+      errors: c.errors,
+      neutral: c.neutral,
+      discovery: c.neutral ? s.self.mentionedNeutral / c.neutral : null,
+      discoveryN: s.self.mentionedNeutral,
+      recognition: c.branded ? s.self.mentionedBranded / c.branded : null,
+      cited: c.ok ? s.self.cited / c.ok : null,
+      citedN: s.self.cited,
+      read: s.self.considered,
+      rank: c.ok ? s.self.rank : null,
+      of: s.self.of,
+      leader: s.ranking.find((r) => !r.isSelf && r.mentioned > 0)?.name ?? null,
+      cost: s.cost,
+      topics: s.topics,
+      summary: s,
+    });
+  }
+
+  const usable = rows.filter((r) => r.neutral >= DISAGREE.minAnswers);
+  const flags = [];
+  const spread = (key, label, fmt) => {
+    const vals = usable.filter((r) => r[key] != null);
+    if (vals.length < 2) return;
+    const hi = vals.reduce((a, b) => (b[key] > a[key] ? b : a));
+    const lo = vals.reduce((a, b) => (b[key] < a[key] ? b : a));
+    if ((hi[key] - lo[key]) * 100 >= DISAGREE.ratePoints) {
+      flags.push({ metric: label, high: hi.engine, low: lo.engine, text: `${label}: ${hi.engine} ${fmt(hi)} vs ${lo.engine} ${fmt(lo)}` });
+    }
+  };
+  spread("discovery", "Discovery", (r) => `${Math.round(r.discovery * 100)}% (${r.discoveryN}/${r.neutral})`);
+  spread("cited", "Cited as a source", (r) => `${Math.round(r.cited * 100)}% (${r.citedN}/${r.answers})`);
+  const ranked = usable.filter((r) => r.rank != null);
+  if (ranked.length >= 2) {
+    const best = ranked.reduce((a, b) => (b.rank < a.rank ? b : a));
+    const worst = ranked.reduce((a, b) => (b.rank > a.rank ? b : a));
+    if (worst.rank - best.rank >= DISAGREE.rankPlaces) {
+      flags.push({ metric: "Rank", high: best.engine, low: worst.engine, text: `Rank by mentions: ${best.engine} #${best.rank} vs ${worst.engine} #${worst.rank}` });
+    }
+  }
+  return { rows, flags };
+}
+
+export function formatComparison({ rows, flags }) {
+  const p = (v) => (v == null ? "n/a" : `${Math.round(v * 100)}%`);
+  const L = [`\nBy engine`, `  Engine      Answers  Discovery  Recognition  Cited  Rank  Most-mentioned competitor`];
+  for (const r of rows) {
+    L.push(`  ${r.engine.padEnd(11)} ${String(r.answers).padStart(7)}  ${p(r.discovery).padStart(9)}  ${p(r.recognition).padStart(11)}  ${p(r.cited).padStart(5)}  ${String(r.rank ?? "-").padStart(4)}  ${r.leader ?? "-"}`);
+  }
+  if (flags.length) {
+    L.push(``, `  ENGINES DISAGREE — read each engine separately, not the blended figure:`);
+    for (const f of flags) L.push(`   • ${f.text}`);
+  }
   return L.join("\n");
 }

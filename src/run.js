@@ -46,18 +46,18 @@ async function pool(items, limit, fn) {
   );
 }
 
-async function saveAnswer({ runId, job, engine, entities, country, onProgress }) {
+async function saveAnswer({ runId, job, engine, entities, country, language, onProgress }) {
   const started = Date.now();
   let row;
   try {
-    const r = await engine.ask(job.prompt.text, { country });
+    const r = await engine.ask(job.prompt.text, { country, language });
     const usage = { inputTokens: r.inputTokens, outputTokens: r.outputTokens, searches: r.searches };
-    const status = r.stopReason === "refusal" ? "refused" : "ok";
+    const status = r.noAnswer ? "no_answer" : r.stopReason === "refusal" ? "refused" : "ok";
     row = await one(
       `INSERT INTO answers (run_id, prompt_id, engine, model, repeat_idx, status, text, raw, input_tokens, output_tokens, searches, cost_usd, latency_ms)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13) RETURNING id`,
       [runId, job.prompt.id, engine.id, r.model ?? engine.model(), job.repeat, status, r.text, JSON.stringify(r.raw ?? []),
-       usage.inputTokens, usage.outputTokens, usage.searches, costOf(engine.id, usage), Date.now() - started],
+       usage.inputTokens ?? 0, usage.outputTokens ?? 0, usage.searches ?? 0, r.costUsd ?? costOf(engine.id, usage), Date.now() - started],
     );
     for (const s of markTextCitations(dedupeSources(r.sources ?? []), r.text)) {
       await query(`INSERT INTO answer_sources (answer_id, url, domain, title, cited) VALUES ($1,$2,$3,$4,$5)`, [
@@ -112,7 +112,7 @@ export async function execute({ report, entities, prompts, engineIds, repeats, s
       }
     }
     await pool(jobs, concurrency, (job) =>
-      saveAnswer({ runId: run.id, job, engine, entities, country: report.country, onProgress }),
+      saveAnswer({ runId: run.id, job, engine, entities, country: report.country, language: report.language, onProgress }),
     );
   }
 

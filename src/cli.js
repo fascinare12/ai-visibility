@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { migrate, query, one, close, dbKind } from "./db.js";
 import { importBrand, getReport } from "./brand.js";
 import { promptsFor, preview, execute, rescore, SIZES } from "./run.js";
-import { summarize, format } from "./report.js";
+import { summarize, format, compareEngines, formatComparison } from "./report.js";
 import { engines } from "./engines/index.js";
 
 const HELP = `
@@ -119,6 +119,7 @@ async function main() {
       });
       console.log(`\nRun ${res.runId} finished${res.errors ? ` with ${res.errors} failed answer(s). Retry them with --resume ${res.runId} --yes` : ""}.`);
       console.log(format(await summarize({ runId: res.runId, entities: ctx.entities })));
+      console.log(formatComparison(await compareEngines({ runId: res.runId, entities: ctx.entities })));
       break;
     }
     case "report": {
@@ -128,6 +129,7 @@ async function main() {
         : await one(`SELECT * FROM runs WHERE report_id = $1 ORDER BY id DESC LIMIT 1`, [ctx.report.id]);
       if (!run) throw new Error("No runs yet for this report.");
       console.log(format(await summarize({ runId: run.id, entities: ctx.entities })));
+      console.log(formatComparison(await compareEngines({ runId: run.id, entities: ctx.entities })));
       if (opt["by-engine"]) {
         for (const e of run.engines) console.log(format(await summarize({ runId: run.id, entities: ctx.entities, engine: e })));
       }

@@ -6,13 +6,20 @@
   "scripts": {
     "cli": "node src/cli.js",
     "migrate": "node src/cli.js migrate",
-    "test": "node --test"
+    "test": "node --test test/*.test.js",
+    "dev": "next dev -p 3200",
+    "build": "next build",
+    "start": "next start"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "latest",
     "@electric-sql/pglite": "latest",
+    "@google/genai": "^3.8.0",
     "@neondatabase/serverless": "latest",
     "dotenv": "latest",
-    "openai": "latest"
+    "next": "^16.5.1",
+    "openai": "latest",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }
