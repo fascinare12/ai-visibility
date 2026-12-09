@@ -167,3 +167,23 @@ CREATE TABLE IF NOT EXISTS actions (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Monthly business totals per label (search term, campaign, lead source or
+-- product line), optionally mapped to a report topic. Totals only.
+CREATE TABLE IF NOT EXISTS outcomes (
+  id SERIAL PRIMARY KEY,
+  brand_id INT NOT NULL REFERENCES brands(id) ON DELETE CASCADE,
+  source TEXT NOT NULL,
+  period TEXT NOT NULL,
+  label TEXT NOT NULL,
+  topic_name TEXT,
+  spend NUMERIC,
+  clicks NUMERIC,
+  leads NUMERIC,
+  quotes NUMERIC,
+  quote_value NUMERIC,
+  orders NUMERIC,
+  order_value NUMERIC,
+  imported_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (brand_id, source, period, label)
+);

@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import fs from "node:fs";
 import { migrate, query, one, close, dbKind } from "./db.js";
 import { exportBrand } from "./settings.js";
+import { importOutcomes } from "./outcomes.js";
 import { analyze, digest, strategyModel, EST_STRATEGY_COST } from "./strategy.js";
 import { importBrand, getReport } from "./brand.js";
 import { promptsFor, preview, execute, rescore, SIZES } from "./run.js";
@@ -40,6 +41,8 @@ ai-visibility
   analyze --brand <slug> [--run <id>] [--yes]
                                         Write the strategic analysis and action list for a run
                                         (uses AI; previews the cost first)
+  outcomes:import <file.csv> --brand <slug> --source <name>
+                                        Load monthly business totals (paid search, leads, quotes, orders)
   rescore --brand <slug>                Re-score stored answers after editing a brand profile (free)
 
 Engines: ${Object.keys(engines).join(", ")}
@@ -57,6 +60,7 @@ const { values: opt, positionals } = parseArgs({
     "add-engines": { type: "string" },
     force: { type: "boolean", default: false },
     note: { type: "string" },
+    source: { type: "string" },
     run: { type: "string" },
     yes: { type: "boolean", default: false },
     redo: { type: "boolean", default: false },
@@ -232,6 +236,14 @@ async function main() {
       }
       const res = await analyze({ ...ctx, run });
       console.log(`\nWrote ${res.findings} findings and ${res.actions} actions. Actual cost $${res.cost.toFixed(2)}.`);
+      break;
+    }
+    case "outcomes:import": {
+      if (!arg) throw new Error("Usage: outcomes:import <file.csv> --brand <slug> --source <name>");
+      await migrate();
+      const ctx = await getReport(need("brand"), opt.report);
+      const res = await importOutcomes({ brandId: ctx.brand.id, source: opt.source ?? "csv", csv: fs.readFileSync(arg, "utf8") });
+      console.log(`Loaded ${res.saved} rows from ${opt.source ?? "csv"} (${res.metrics.join(", ")}).`);
       break;
     }
     case "rescore": {
