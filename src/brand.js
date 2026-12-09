@@ -5,7 +5,10 @@ import { query, one } from "./db.js";
 // prompts are left untouched (their text never changes), new ones are added,
 // and prompts removed from the file are retired, not deleted.
 export async function importBrand(file) {
-  const b = JSON.parse(fs.readFileSync(file, "utf8"));
+  return saveBrand(JSON.parse(fs.readFileSync(file, "utf8")));
+}
+
+export async function saveBrand(b) {
   const { reports = [], competitors = [], self = {}, slug, name, website, ...profile } = b;
 
   const brand = await one(

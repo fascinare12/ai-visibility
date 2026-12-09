@@ -117,3 +117,18 @@ CREATE TABLE IF NOT EXISTS answer_assessments (
   cost_usd NUMERIC,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- A brand being set up: the research and proposed profile awaiting review.
+CREATE TABLE IF NOT EXISTS brand_drafts (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  website TEXT NOT NULL,
+  notes TEXT,
+  status TEXT NOT NULL DEFAULT 'researching',
+  brief TEXT,
+  proposal JSONB,
+  error TEXT,
+  cost_usd NUMERIC,
+  brand_slug TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
