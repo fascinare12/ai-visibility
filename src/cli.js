@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import dotenv from "dotenv";
 import { parseArgs } from "node:util";
+import fs from "node:fs";
 import { migrate, query, one, close, dbKind } from "./db.js";
+import { exportBrand } from "./settings.js";
 import { importBrand, getReport } from "./brand.js";
 import { promptsFor, preview, execute, rescore, SIZES } from "./run.js";
 import { summarize, format, compareEngines, formatComparison } from "./report.js";
@@ -16,7 +18,8 @@ const HELP = `
 ai-visibility
 
   migrate                               Create or update database tables
-  brand:import <file.json>              Load or update a brand profile
+  brand:import <file.json> [--force]    Load or update a brand profile from a file
+  brand:export <slug> [file.json]       Write a brand's current settings to a file (default brands/<slug>.json)
   brands                                List brands and their reports
   run --brand <slug> [options]          Preview a run; add --yes to execute it
       --report <slug>                   Report plan (default: the brand's first)
@@ -48,6 +51,7 @@ const { values: opt, positionals } = parseArgs({
     repeats: { type: "string", default: "1" },
     resume: { type: "string" },
     "add-engines": { type: "string" },
+    force: { type: "boolean", default: false },
     note: { type: "string" },
     run: { type: "string" },
     yes: { type: "boolean", default: false },
@@ -86,8 +90,23 @@ async function main() {
     case "brand:import": {
       if (!arg) throw new Error("Usage: brand:import <file.json>");
       await migrate();
+      // Settings edited in the dashboard live in the database. Loading an older
+      // file over them would undo those edits and retire prompts added there.
+      const file = JSON.parse(fs.readFileSync(arg, "utf8"));
+      const existing = await one(`SELECT profile FROM brands WHERE slug = $1`, [file.slug]);
+      const edited = existing?.profile?.edited_at;
+      if (edited && file.edited_at !== edited && !opt.force) {
+        throw new Error(`${file.slug} was edited in the dashboard on ${edited.slice(0, 10)} and this file is older. Run "brand:export ${file.slug}" to refresh the file, or add --force to overwrite the dashboard edits.`);
+      }
       const s = await importBrand(arg);
       console.log(`Imported ${s.slug}: ${s.entities} brands tracked, ${s.reports} report(s), ${s.topics} topics, ${s.added} prompts added, ${s.retired} retired.`);
+      break;
+    }
+    case "brand:export": {
+      if (!arg) throw new Error("Usage: brand:export <slug> [file.json]");
+      const out = positionals[2] ?? `brands/${arg}.json`;
+      fs.writeFileSync(out, JSON.stringify(await exportBrand(arg), null, 2) + "\n");
+      console.log(`Wrote ${out}`);
       break;
     }
     case "brands": {

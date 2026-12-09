@@ -22,13 +22,30 @@ export default async function Accuracy({ params, searchParams }) {
   const facts = ctx.brand.profile?.facts ?? [];
   const engines = ctx.run.engines;
   const count = (e, s) => rows.filter((r) => r.engine === e && r.sentiment === s).length;
-  const claims = rows.flatMap((r) => (r.claims ?? []).map((c) => ({ ...c, engine: r.engine, prompt: r.prompt })));
+  const all = rows.flatMap((r) => (r.claims ?? []).map((c) => ({ ...c, engine: r.engine, prompt: r.prompt })));
+  // The same claim often comes back from several answers; show it once with its engines.
+  const merged = new Map();
+  const onFile = new Set(facts.map((f) => f.toLowerCase()));
+  for (const c of all) {
+    const key = `${c.verdict}|${c.claim.toLowerCase()}`;
+    const m = merged.get(key) ?? { ...c, engines: new Set(), times: 0 };
+    m.engines.add(c.engine);
+    m.times++;
+    merged.set(key, m);
+  }
+  const claims = [...merged.values()];
+  const back = `?report=${ctx.report.slug}&run=${ctx.run.id}`;
 
   return (
     <main>
       <Header ctx={ctx} tab="accuracy" brands={brands} />
       <Filters ctx={ctx} showEngine={false} />
 
+      {sp.added != null ? (
+        <p className="ok-note">
+          {sp.added} statement{sp.added === "1" ? "" : "s"} added to verified facts. The verdicts below were made before that; re-running the claims check (a paid step) updates them.
+        </p>
+      ) : null}
       {awaiting ? (
         <p className="warn" style={{ marginBottom: 16 }}>
           {awaiting} answer{awaiting === 1 ? "" : "s"} in this run name{awaiting === 1 ? "s" : ""} the brand but {awaiting === 1 ? "has" : "have"} not been assessed yet. Assessment is a separate, paid step run from the command line.
@@ -62,26 +79,46 @@ export default async function Accuracy({ params, searchParams }) {
       <section className="card">
         <h2>What the engines claim about {ctx.brand.name}</h2>
         <p className="sub">
-          {claims.length} claims checked against {facts.length} verified fact{facts.length === 1 ? "" : "s"} on file.
+          {all.length} claims ({claims.length} distinct) checked against {facts.length} verified fact{facts.length === 1 ? "" : "s"} on file.
           {facts.length ? "" : " The facts sheet is empty, so every claim shows as not on the sheet. Review the list and tell me which are true."}
         </p>
         {VERDICTS.map(([key, label, help]) => {
-          const list = claims.filter((c) => c.verdict === key);
+          const list = claims.filter((c) => c.verdict === key).sort((a, b) => b.times - a.times);
           if (!list.length) return null;
+          const tickable = key === "unverified";
+          const table = (
+            <table>
+              <tbody>
+                {list.map((c, i) => (
+                  <tr key={i}>
+                    {tickable ? (
+                      <td style={{ width: 28 }}>
+                        {onFile.has(c.claim.toLowerCase()) ? "✓" : <input type="checkbox" name="fact" value={c.claim} title="This is true" />}
+                      </td>
+                    ) : null}
+                    <td>{c.claim}{c.fact ? <span className="muted"> · {c.fact}</span> : null}</td>
+                    <td className="muted" style={{ whiteSpace: "nowrap" }} title={c.prompt}>
+                      {[...c.engines].join(", ")}{c.times > 1 ? ` · ×${c.times}` : ""}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          );
           return (
             <div key={key} style={{ marginTop: 14 }}>
               <strong>{label} ({list.length})</strong>
               <div className="muted">{help}</div>
-              <table>
-                <tbody>
-                  {list.map((c, i) => (
-                    <tr key={i}>
-                      <td>{c.claim}{c.fact ? <span className="muted"> · {c.fact}</span> : null}</td>
-                      <td className="muted" style={{ whiteSpace: "nowrap" }} title={c.prompt}>{c.engine}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              {tickable ? (
+                <form method="post" action={`/api/brands/${ctx.brand.slug}/facts`}>
+                  <input type="hidden" name="back" value={back} />
+                  {table}
+                  <div style={{ marginTop: 10 }}>
+                    <button type="submit">Add ticked claims to verified facts</button>
+                    <span className="muted" style={{ marginLeft: 10 }}>Tick only what you know is true. Wording can be edited afterwards under Settings.</span>
+                  </div>
+                </form>
+              ) : table}
             </div>
           );
         })}

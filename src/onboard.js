@@ -200,6 +200,7 @@ export async function approveDraft(id, form) {
   const brand = brandFromForm(form, draft);
   if (!brand.reports[0].topics.length) throw new Error("Keep at least one prompt.");
   const taken = await one(`SELECT 1 AS x FROM brands WHERE slug = $1`, [brand.slug]);
+  if (["brands", "api", "login", "draft", "icon.svg"].includes(brand.slug)) throw new Error(`"${brand.slug}" is reserved. Change the short name and try again.`);
   if (taken) throw new Error(`A brand with the address "${brand.slug}" already exists. Change the short name and try again.`);
   await saveBrand(brand);
   await query(`UPDATE brand_drafts SET status = 'approved', brand_slug = $2 WHERE id = $1`, [id, brand.slug]);

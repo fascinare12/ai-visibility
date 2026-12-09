@@ -126,3 +126,5 @@ ol.steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
   .prompt-row { grid-template-columns: auto minmax(0, 1fr) auto auto; }
   .prompt-row .pill, .prompt-row select { grid-column: auto; }
 }
+.ok-note { background: var(--self-bg); border: 1px solid var(--bar); border-radius: 10px; padding: 10px 14px; margin: 0 0 16px; }
+details summary { cursor: pointer; color: var(--text-secondary); margin: 6px 0; }
