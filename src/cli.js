@@ -1,11 +1,15 @@
 #!/usr/bin/env node
-import "dotenv/config";
+import dotenv from "dotenv";
 import { parseArgs } from "node:util";
 import { migrate, query, one, close, dbKind } from "./db.js";
 import { importBrand, getReport } from "./brand.js";
 import { promptsFor, preview, execute, rescore, SIZES } from "./run.js";
 import { summarize, format, compareEngines, formatComparison } from "./report.js";
 import { engines } from "./engines/index.js";
+
+// .env.local (written by Vercel) holds the hosted database address; .env holds
+// engine keys. An empty DATABASE_URL= line in .env must not mask the real one.
+dotenv.config({ path: [".env.local", ".env"], quiet: true });
 
 const HELP = `
 ai-visibility
