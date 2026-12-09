@@ -142,6 +142,41 @@ export async function savePrompts(brand, report, form) {
   return `Saved. ${changed} prompt(s) changed, ${added} added.`;
 }
 
+// A new report plan: one question, one market. Optionally starts with a copy
+// of another report's active prompts.
+export async function addReport(brand, form) {
+  const name = text(form, "name");
+  if (!name) throw new Error("Give the report a name.");
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "report";
+  if (await one(`SELECT 1 AS x FROM reports WHERE brand_id = $1 AND slug = $2`, [brand.id, slug])) {
+    throw new Error("A report with that name already exists for this brand.");
+  }
+  const country = (text(form, "country") || "US").toUpperCase().slice(0, 2);
+  const language = (text(form, "language") || "en").toLowerCase().slice(0, 2);
+  const report = await one(
+    `INSERT INTO reports (brand_id, slug, name, question, country, language) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+    [brand.id, slug, name, text(form, "question") || null, country, language],
+  );
+  let copied = 0;
+  const from = text(form, "copy_from");
+  if (from) {
+    const src = await one(`SELECT id FROM reports WHERE brand_id = $1 AND slug = $2`, [brand.id, from]);
+    if (src) {
+      for (const t of await query(`SELECT * FROM topics WHERE report_id = $1 ORDER BY position, id`, [src.id])) {
+        const prompts = await query(`SELECT text, kind, tier FROM prompts WHERE topic_id = $1 AND active ORDER BY id`, [t.id]);
+        if (!prompts.length) continue;
+        const nt = await one(`INSERT INTO topics (report_id, name, position) VALUES ($1,$2,$3) RETURNING id`, [report.id, t.name, t.position]);
+        for (const p of prompts) {
+          await query(`INSERT INTO prompts (topic_id, text, kind, tier) VALUES ($1,$2,$3,$4)`, [nt.id, p.text, p.kind, p.tier]);
+          copied++;
+        }
+      }
+    }
+  }
+  await touch(brand.id);
+  return { slug, message: `Report plan "${name}" added${copied ? ` with ${copied} prompts copied` : ". It has no prompts yet; add them below"}.` };
+}
+
 // Adds confirmed statements to the verified-facts sheet.
 export async function addFacts(brand, statements) {
   const current = brand.profile?.facts ?? [];

@@ -54,7 +54,7 @@ export function Header({ ctx, tab, brands }) {
   );
 }
 
-export function Filters({ ctx, engine, showEngine = true }) {
+export function Filters({ ctx, engine, showEngine = true, children }) {
   const { reports, report, runs, run } = ctx;
   return (
     <form className="filters" method="get">
@@ -87,6 +87,7 @@ export function Filters({ ctx, engine, showEngine = true }) {
           </select>
         </label>
       ) : null}
+      {children}
       <button type="submit">Show</button>
     </form>
   );

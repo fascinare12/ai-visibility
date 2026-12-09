@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { listBrands, loadContext } from "../../../lib/data.js";
 import { query } from "../../../src/db.js";
 import { Header } from "../../ui.js";
+import { engines as ENGINES } from "../../../src/engines/index.js";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +26,14 @@ export default async function Settings({ params, searchParams }) {
         [report.id],
       )
     : [];
+  const used = await query(
+    `SELECT a.engine, count(*) FILTER (WHERE a.status = 'ok')::int AS answers, max(r.id)::int AS run_id,
+            max(a.created_at) AS last, (array_agg(a.model ORDER BY a.id DESC))[1] AS model
+     FROM answers a JOIN runs r ON r.id = a.run_id JOIN reports rp ON rp.id = r.report_id
+     WHERE rp.brand_id = $1 GROUP BY a.engine`,
+    [brand.id],
+  );
+  const engineRows = Object.entries(ENGINES).filter(([id]) => id !== "mock").map(([id, e]) => ({ id, label: e.label, ...(used.find((u) => u.engine === id) ?? {}) }));
   const topics = [...new Map(prompts.map((p) => [p.topic_id, { id: p.topic_id, name: p.topic }])).values()];
   const active = prompts.filter((p) => p.active);
   const retired = prompts.filter((p) => !p.active);
@@ -103,8 +112,58 @@ export default async function Settings({ params, searchParams }) {
         <span className="muted" style={{ marginLeft: 10 }}>Stored answers are re-scored against the new names. No engine is called.</span>
       </form>
 
+      <section className="card" style={{ marginTop: 28 }}>
+        <h2>Engines</h2>
+        <p className="sub">Which engines have answered for this brand. An engine appears on the other tabs once a run includes it.</p>
+        <table>
+          <thead><tr><th>Engine</th><th>Status</th><th>Latest model</th><th className="num">Answers stored</th><th>Last asked</th></tr></thead>
+          <tbody>
+            {engineRows.map((e) => (
+              <tr key={e.id}>
+                <td>{e.label}</td>
+                <td>{e.answers ? `✓ Has answers (latest in run #${e.run_id})` : e.run_id ? "✗ Asked, but no answer came back" : "– Not run yet for this brand"}</td>
+                <td className="muted">{e.model ?? "–"}</td>
+                <td className="num">{e.answers ?? 0}</td>
+                <td className="muted">{e.last ? new Date(e.last).toISOString().slice(0, 10) : "–"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+
+      <section className="card">
+        <h2>Report plans</h2>
+        <p className="sub">A report plan is one business question in one market, with its own prompts and its own runs. Add one for another country, language or product line.</p>
+        <table>
+          <thead><tr><th>Report</th><th>Market</th><th>Question</th><th></th></tr></thead>
+          <tbody>
+            {ctx.reports.map((r) => (
+              <tr key={r.id} className={r.id === report?.id ? "self" : ""}>
+                <td>{r.name}</td>
+                <td>{r.country}/{r.language}</td>
+                <td className="muted">{r.question ?? "–"}</td>
+                <td>{r.id === report?.id ? "Prompts shown below" : <a href={`/${brand.slug}/settings?report=${r.slug}`}>Edit its prompts</a>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <details>
+          <summary>Add a report plan</summary>
+          <form method="post" action={`/api/brands/${brand.slug}/reports`} className="stack" style={{ marginTop: 8 }}>
+            <label>Report name<input name="name" required placeholder="Mexico visibility" /></label>
+            <label>Question it answers<textarea name="question" rows={2} /></label>
+            <label>Country code<input name="country" defaultValue="US" maxLength={2} style={{ width: 80 }} /></label>
+            <label>Language code<input name="language" defaultValue="en" maxLength={2} style={{ width: 80 }} /></label>
+            {report ? (
+              <label className="muted"><input type="checkbox" name="copy_from" value={report.slug} /> Start with a copy of the prompts in "{report.name}" (only sensible for the same language)</label>
+            ) : null}
+            <div><button type="submit">Add report plan</button></div>
+          </form>
+        </details>
+      </section>
+
       {report ? (
-        <form method="post" action={`/api/brands/${brand.slug}/prompts`} style={{ marginTop: 28 }}>
+        <form method="post" action={`/api/brands/${brand.slug}/prompts`}>
           <input type="hidden" name="report" value={report.slug} />
           <section className="card">
             <h2>Prompts · {report.name}</h2>
