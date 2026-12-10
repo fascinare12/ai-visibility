@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { listBrands, loadContext } from "../../../lib/data.js";
 import { query } from "../../../src/db.js";
 import { ownsDomain } from "../../../src/analyze.js";
+import { loadKinds, KINDS } from "../../../src/sitetypes.js";
 import { Header, Filters, Empty } from "../../ui.js";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +17,8 @@ export default async function Sources({ params, searchParams }) {
   const engine = ctx.run.engines.includes(sp.engine) ? sp.engine : undefined;
   const args = engine ? [ctx.run.id, engine] : [ctx.run.id];
   const and = engine ? "AND a.engine = $2" : "";
-  const [rows, named] = await Promise.all([
+  const [kinds, rows, named] = await Promise.all([
+    loadKinds(ctx.brand.id),
     query(
       `SELECT s.domain, a.engine, s.answer_id, bool_or(s.cited) AS cited
        FROM answer_sources s JOIN answers a ON a.id = s.answer_id
@@ -50,19 +52,26 @@ export default async function Sources({ params, searchParams }) {
   }
   const owner = (domain) => ctx.entities.find((e) => ownsDomain(e, domain));
   // Whose website it is: yours, a competitor on your list, or neither.
-  const TYPES = { self: "Your website", competitor: "Competitor website", independent: "Independent website" };
+  // Sites that belong to neither are sorted into kinds by a separate step.
+  const TYPES = { self: "Your website", competitor: "Listed competitor", ...KINDS, independent: "Not sorted yet" };
   for (const d of domains.values()) {
     d.owner = owner(d.domain);
-    d.type = d.owner ? (d.owner.is_self ? "self" : "competitor") : "independent";
+    d.kind = kinds.get(d.domain);
+    d.type = d.owner ? (d.owner.is_self ? "self" : "competitor") : d.kind?.kind ?? "independent";
   }
   const type = TYPES[sp.type] ? sp.type : "";
   const everything = [...domains.values()];
+  const RIVALS = ["competitor", "other_company"];
   const byType = Object.keys(TYPES).map((k) => {
     const list = everything.filter((d) => d.type === k);
     const sum = (f) => list.reduce((n, d) => n + d[f], 0);
-    return { key: k, sites: list.length, cited: sum("cited"), boost: sum("boost"), against: sum("against"), read: sum("read") };
+    return { key: k, rival: RIVALS.includes(k), sites: list.length, cited: sum("cited"), boost: sum("boost"), against: sum("against"), read: sum("read") };
   });
   const citedTotal = byType.reduce((n, t) => n + t.cited, 0);
+  const share = (n) => (citedTotal ? `${Math.round((n / citedTotal) * 100)}%` : "–");
+  const rivalCited = byType.filter((t) => t.rival).reduce((n, t) => n + t.cited, 0);
+  const genericCited = byType.filter((t) => !t.rival && t.key !== "self").reduce((n, t) => n + t.cited, 0);
+  const selfCited = byType.find((t) => t.key === "self").cited;
   const all = type ? everything.filter((d) => d.type === type) : everything;
   const boosting = all.filter((d) => d.boost > 0 && d.boost >= d.against).sort((a, b) => b.boost - a.boost || b.read - a.read);
   const against = all.filter((d) => d.against > d.boost).sort((a, b) => b.against - a.against || b.read - a.read);
@@ -79,7 +88,7 @@ export default async function Sources({ params, searchParams }) {
           return (
             <tr key={d.domain} className={o?.is_self ? "self" : ""}>
               <td>{d.domain}</td>
-              <td className={o ? "" : "muted"}>{o?.is_self ? "Yours" : o ? `Competitor · ${o.name}` : "Independent"}</td>
+              <td className={o ? "" : "muted"}>{o?.is_self ? "Yours" : o ? `Listed competitor · ${o.name}` : `${TYPES[d.type]}${d.kind?.company ? ` · ${d.kind.company}` : ""}`}</td>
               <td className="num">{d.boost}</td>
               <td className="num">{d.against}</td>
               <td className="num">{d.read}</td>
@@ -98,7 +107,7 @@ export default async function Sources({ params, searchParams }) {
         <label>Website type
           <select name="type" defaultValue={type}>
             <option value="">All types</option>
-            {Object.entries(TYPES).map(([k, label]) => <option key={k} value={k}>{label}s</option>)}
+            {Object.entries(TYPES).filter(([k]) => byType.find((t) => t.key === k).sites).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
           </select>
         </label>
       </Filters>
@@ -112,20 +121,21 @@ export default async function Sources({ params, searchParams }) {
       <section className="card">
         <h2>Whose websites the engines cite</h2>
         <p className="sub">
-          Every website read in this run ({engine ?? "all engines"}), split by who owns it. Competitor means a company on your competitor list;
-          independent is everything else: directories, trade publications, reference sites, and companies you do not track.
+          Every website read in this run ({engine ?? "all engines"}), split by who owns it.
+          Of {citedTotal} citations, {share(selfCited)} went to your website, {share(rivalCited)} to companies a buyer could choose instead, and {share(genericCited)} to everything else.
+          Kinds other than yours and your listed competitors were sorted by AI from each website's name and page titles, so a few will be wrong.
         </p>
         <table>
           <thead>
             <tr><th>Type</th><th className="num">Websites</th><th className="num">Citations</th><th className="num">Share of citations</th><th className="num">Cited with {selfName}</th><th className="num">Cited without</th><th className="num">Read in</th></tr>
           </thead>
           <tbody>
-            {byType.map((t) => (
+            {byType.filter((t) => t.sites).map((t) => (
               <tr key={t.key} className={t.key === "self" ? "self" : ""}>
-                <td><a href={`?report=${ctx.report.slug}&run=${ctx.run.id}${engine ? `&engine=${engine}` : ""}&type=${t.key}`}>{TYPES[t.key]}s</a></td>
+                <td><a href={`?report=${ctx.report.slug}&run=${ctx.run.id}${engine ? `&engine=${engine}` : ""}&type=${t.key}`}>{TYPES[t.key]}</a></td>
                 <td className="num">{t.sites}</td>
                 <td className="num">{t.cited}</td>
-                <td className="num">{citedTotal ? `${Math.round((t.cited / citedTotal) * 100)}%` : "–"}</td>
+                <td className="num">{share(t.cited)}</td>
                 <td className="num">{t.boost}</td>
                 <td className="num">{t.against}</td>
                 <td className="num">{t.read}</td>

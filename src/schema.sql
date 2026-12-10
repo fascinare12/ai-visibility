@@ -222,3 +222,15 @@ CREATE TABLE IF NOT EXISTS share_links (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   revoked_at TIMESTAMPTZ
 );
+
+-- What kind of website each cited domain is, for sites that belong to neither
+-- the brand nor a listed competitor. kind: see KINDS in src/sitetypes.js.
+CREATE TABLE IF NOT EXISTS site_kinds (
+  id SERIAL PRIMARY KEY,
+  brand_id INT NOT NULL REFERENCES brands(id) ON DELETE CASCADE,
+  domain TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  company TEXT,
+  sorted_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (brand_id, domain)
+);

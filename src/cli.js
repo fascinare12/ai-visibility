@@ -5,6 +5,7 @@ import fs from "node:fs";
 import { migrate, query, one, close, dbKind } from "./db.js";
 import { exportBrand } from "./settings.js";
 import { importOutcomes } from "./outcomes.js";
+import { unsorted, previewSort, sortSites, siteModel, KINDS } from "./sitetypes.js";
 import { readSite, previewCheck, checkClaims, checkModel } from "./factcheck.js";
 import { analyze, digest, strategyModel, EST_STRATEGY_COST } from "./strategy.js";
 import { importBrand, getReport } from "./brand.js";
@@ -42,6 +43,9 @@ ai-visibility
   analyze --brand <slug> [--run <id>] [--yes]
                                         Write the strategic analysis and action list for a run
                                         (uses AI; previews the cost first)
+  sources:sort --brand <slug> [--yes] [--redo]
+                                        Sort cited websites that are neither yours nor a listed competitor's into
+                                        other companies and generic kinds (uses AI; previews the cost)
   factcheck --brand <slug> [--yes] [--keep-pages]
                                         Read the brand's website (free), then check every claim the engines
                                         made against it and build the facts sheet (uses AI; previews the cost)
@@ -241,6 +245,20 @@ async function main() {
       }
       const res = await analyze({ ...ctx, run });
       console.log(`\nWrote ${res.findings} findings and ${res.actions} actions. Actual cost $${res.cost.toFixed(2)}.`);
+      break;
+    }
+    case "sources:sort": {
+      await migrate();
+      const ctx = await getReport(need("brand"), opt.report);
+      const list = await unsorted(ctx.brand, ctx.entities, opt.redo);
+      const p = previewSort(list);
+      console.log(`Website sorting preview · ${ctx.brand.name}`);
+      console.log(`  ${p.sites} websites to sort · ${p.calls} call(s) · model ${siteModel()} · estimated $${p.est.toFixed(2)}`);
+      if (!p.sites) break;
+      if (!opt.yes) { console.log(`\n  Nothing was sent. Add --yes to run it.`); break; }
+      const res = await sortSites(ctx.brand, ctx.entities, list, (n, d) => console.log(`  sorted ${n} of ${d}`));
+      for (const [k, label] of Object.entries(KINDS)) console.log(`  ${String(res.tally[k] ?? 0).padStart(4)}  ${label}`);
+      console.log(`Actual cost $${res.cost.toFixed(2)}.`);
       break;
     }
     case "factcheck": {
