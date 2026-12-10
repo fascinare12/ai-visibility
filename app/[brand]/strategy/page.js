@@ -38,11 +38,12 @@ export default async function Strategy({ params, searchParams }) {
   const c = analysis?.content;
   const stale = analysis && analysis.run_id !== ctx.run.id;
   const canWrite = Boolean(process.env.ANTHROPIC_API_KEY);
+  const viewer = ctx.viewer;
   const open = actions.filter((a) => a.status === "open" || a.status === "in_progress");
   const cost = `about $${EST_STRATEGY_COST.toFixed(2)}`;
 
   const WriteButton = ({ label }) =>
-    canWrite ? (
+    viewer ? null : canWrite ? (
       <form method="post" action={`/api/brands/${slug}/analysis`}>
         <input type="hidden" name="report" value={ctx.report.slug} />
         <input type="hidden" name="run" value={ctx.run.id} />
@@ -102,11 +103,11 @@ export default async function Strategy({ params, searchParams }) {
             </ol>
           </section>
 
-          <section className="card">
+          {viewer ? null : <section className="card">
             <h2>Rewrite</h2>
             <p className="sub">Writes a fresh analysis from the selected run. Actions you have started, finished or dismissed are kept; untouched ones are replaced.</p>
             <WriteButton label="Rewrite from this run" />
-          </section>
+          </section>}
         </>
       )}
     </main>

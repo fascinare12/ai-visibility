@@ -29,7 +29,7 @@ export function Heat({ n, d }) {
 }
 
 export function Header({ ctx, tab, brands }) {
-  const { brand, report, run } = ctx;
+  const { brand, report, run, viewer } = ctx;
   const q = run ? `?report=${report.slug}&run=${run.id}` : "";
   return (
     <>
@@ -40,7 +40,7 @@ export function Header({ ctx, tab, brands }) {
             {report ? `${report.name} · ${report.country}/${report.language}` : "No report plan yet"}
           </p>
         </div>
-        <BrandSwitcher brands={brands} current={brand.slug} />
+        {viewer ? <span className="pill">View only</span> : <BrandSwitcher brands={brands} current={brand.slug} />}
       </header>
       <nav className="tabs">
         <a href={`/${brand.slug}${q}`} className={tab === "overview" ? "on" : ""}>Brand perception</a>
@@ -49,9 +49,13 @@ export function Header({ ctx, tab, brands }) {
         <a href={`/${brand.slug}/accuracy${q}`} className={tab === "accuracy" ? "on" : ""}>Accuracy</a>
         <a href={`/${brand.slug}/trends${q}`} className={tab === "trends" ? "on" : ""}>Trends</a>
         <a href={`/${brand.slug}/strategy${q}`} className={tab === "strategy" ? "on" : ""}>Strategy</a>
-        <a href={`/${brand.slug}/business${q}`} className={tab === "business" ? "on" : ""}>Business</a>
+        {viewer ? null : (
+          <a href={`/${brand.slug}/business${q}`} className={tab === "business" ? "on" : ""}>Business</a>
+        )}
         <a href={`/${brand.slug}/actions${report ? `?report=${report.slug}` : ""}`} className={tab === "actions" ? "on" : ""}>Actions</a>
-        <a href={`/${brand.slug}/settings${report ? `?report=${report.slug}` : ""}`} className={tab === "settings" ? "on" : ""}>Settings</a>
+        {viewer ? null : (
+          <a href={`/${brand.slug}/settings${report ? `?report=${report.slug}` : ""}`} className={tab === "settings" ? "on" : ""}>Settings</a>
+        )}
       </nav>
     </>
   );

@@ -5,6 +5,7 @@ import fs from "node:fs";
 import { migrate, query, one, close, dbKind } from "./db.js";
 import { exportBrand } from "./settings.js";
 import { importOutcomes } from "./outcomes.js";
+import { readSite, previewCheck, checkClaims, checkModel } from "./factcheck.js";
 import { analyze, digest, strategyModel, EST_STRATEGY_COST } from "./strategy.js";
 import { importBrand, getReport } from "./brand.js";
 import { promptsFor, preview, execute, rescore, SIZES } from "./run.js";
@@ -41,6 +42,9 @@ ai-visibility
   analyze --brand <slug> [--run <id>] [--yes]
                                         Write the strategic analysis and action list for a run
                                         (uses AI; previews the cost first)
+  factcheck --brand <slug> [--yes] [--keep-pages]
+                                        Read the brand's website (free), then check every claim the engines
+                                        made against it and build the facts sheet (uses AI; previews the cost)
   outcomes:import <file.csv> --brand <slug> --source <name>
                                         Load monthly business totals (paid search, leads, quotes, orders)
   rescore --brand <slug>                Re-score stored answers after editing a brand profile (free)
@@ -59,6 +63,7 @@ const { values: opt, positionals } = parseArgs({
     resume: { type: "string" },
     "add-engines": { type: "string" },
     force: { type: "boolean", default: false },
+    "keep-pages": { type: "boolean", default: false },
     note: { type: "string" },
     source: { type: "string" },
     run: { type: "string" },
@@ -236,6 +241,28 @@ async function main() {
       }
       const res = await analyze({ ...ctx, run });
       console.log(`\nWrote ${res.findings} findings and ${res.actions} actions. Actual cost $${res.cost.toFixed(2)}.`);
+      break;
+    }
+    case "factcheck": {
+      await migrate();
+      const ctx = await getReport(need("brand"), opt.report);
+      if (!opt["keep-pages"]) {
+        process.stdout.write(`Reading ${ctx.brand.website} `);
+        const site = await readSite(ctx.brand, ctx.report.language, () => process.stdout.write("."));
+        console.log(`\n  ${site.read} pages read of ${site.listed} listed (${Math.round(site.chars / 1000)}k characters). No cost.`);
+      }
+      const p = await previewCheck(ctx.brand.id);
+      console.log(`\nWebsite check preview · ${ctx.brand.name}`);
+      console.log(`  ${p.claims} distinct claims against ${p.pages} website pages${p.pagesStored > p.pages ? ` (${p.pagesStored - p.pages} further pages left out to stay within size)` : ""}`);
+      console.log(`  ${p.calls} calls · about ${Math.round(p.siteTokens / 1000)}k tokens of website text · model ${checkModel()} · estimated $${p.est.toFixed(2)}`);
+      if (!opt.yes) {
+        console.log(`\n  Nothing was sent. Add --yes --keep-pages to run it on the pages just read.`);
+        break;
+      }
+      const res = await checkClaims(ctx.brand, (n, d) => console.log(`  checked ${n} of ${d} claims`));
+      console.log(`\nMatches the website: ${res.tally.matches} · conflicts with it: ${res.tally.conflicts} · not found on it: ${res.tally.not_found}`);
+      console.log(`Facts sheet: ${res.facts} facts from the website${res.confirmedKept ? `, plus ${res.confirmedKept} confirmed by hand` : ""}. Website disagrees with itself on ${res.conflicts} topic(s).`);
+      console.log(`Actual cost $${res.cost.toFixed(2)}.`);
       break;
     }
     case "outcomes:import": {

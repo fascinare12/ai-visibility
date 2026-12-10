@@ -187,3 +187,38 @@ CREATE TABLE IF NOT EXISTS outcomes (
   imported_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (brand_id, source, period, label)
 );
+
+-- Text of the brand's own website pages, kept so claims can be checked against it.
+CREATE TABLE IF NOT EXISTS site_pages (
+  id SERIAL PRIMARY KEY,
+  brand_id INT NOT NULL REFERENCES brands(id) ON DELETE CASCADE,
+  url TEXT NOT NULL,
+  title TEXT,
+  text TEXT NOT NULL,
+  fetched_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- What the website says about each distinct claim the engines made.
+-- verdict: matches, conflicts, not_found.
+CREATE TABLE IF NOT EXISTS claim_checks (
+  id SERIAL PRIMARY KEY,
+  brand_id INT NOT NULL REFERENCES brands(id) ON DELETE CASCADE,
+  claim_key TEXT NOT NULL,
+  claim TEXT NOT NULL,
+  verdict TEXT NOT NULL,
+  url TEXT,
+  quote TEXT,
+  note TEXT,
+  checked_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (brand_id, claim_key)
+);
+
+-- View-only links to one brand's report pages. Turned off by setting revoked_at.
+CREATE TABLE IF NOT EXISTS share_links (
+  id SERIAL PRIMARY KEY,
+  brand_id INT NOT NULL REFERENCES brands(id) ON DELETE CASCADE,
+  token TEXT UNIQUE NOT NULL,
+  label TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  revoked_at TIMESTAMPTZ
+);

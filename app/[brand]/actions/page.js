@@ -11,7 +11,7 @@ export default async function Actions({ params, searchParams }) {
   const sp = await searchParams;
   const [ctx, brands] = await Promise.all([loadContext(slug, sp), listBrands()]);
   if (!ctx) notFound();
-  const { report } = ctx;
+  const { report, viewer } = ctx;
   const all = report ? await listActions(report.id) : [];
   const status = STATUSES[sp.status] ? sp.status : "";
   const type = ACTION_TYPES[sp.type] ? sp.type : "";
@@ -44,7 +44,7 @@ export default async function Actions({ params, searchParams }) {
           </select>
         </label>
         <button type="submit">Show</button>
-        <a href={`/api/brands/${slug}/actions?report=${report?.slug ?? ""}`} className="button-link">Download as CSV</a>
+        {viewer ? null : <a href={`/api/brands/${slug}/actions?report=${report?.slug ?? ""}`} className="button-link">Download as CSV</a>}
       </form>
 
       {report ? (
@@ -54,7 +54,7 @@ export default async function Actions({ params, searchParams }) {
             <h2>Actions</h2>
             <p className="sub">
               {all.length
-                ? "Change a status or add a note, then save. Actions you have started, finished or dismissed survive a rewrite of the analysis."
+                ? (viewer ? "What to do about what the audit found, most valuable first." : "Change a status or add a note, then save. Actions you have started, finished or dismissed survive a rewrite of the analysis.")
                 : "No actions yet. Write an analysis on the Strategy tab, or add your own below."}
             </p>
             {actions.map((a) => (
@@ -67,7 +67,9 @@ export default async function Actions({ params, searchParams }) {
                 {a.why ? <p><strong>Why.</strong> {a.why}</p> : null}
                 {a.how ? <p><strong>How.</strong> {a.how}</p> : null}
                 {a.run_id ? <Evidence slug={slug} report={report.slug} runId={a.run_id} e={a.evidence} /> : null}
-                <div className="action-edit">
+                {viewer ? (
+                  <div className="muted">Status: {STATUSES[a.status]} · Priority: {a.priority}{a.notes ? ` · ${a.notes}` : ""}</div>
+                ) : <div className="action-edit">
                   <label>Status
                     <select name={`status_${a.id}`} defaultValue={a.status}>
                       {Object.entries(STATUSES).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
@@ -79,13 +81,13 @@ export default async function Actions({ params, searchParams }) {
                     </select>
                   </label>
                   <label className="grow">Notes<input name={`notes_${a.id}`} defaultValue={a.notes ?? ""} /></label>
-                </div>
+                </div>}
               </div>
             ))}
             {all.length && !actions.length ? <p className="muted">No actions match these filters.</p> : null}
           </section>
 
-          <section className="card">
+          {viewer ? null : <section className="card">
             <details>
               <summary>Add your own action</summary>
               <div className="stack" style={{ marginTop: 8 }}>
@@ -105,9 +107,9 @@ export default async function Actions({ params, searchParams }) {
                 <label>How<textarea name="new_how" rows={2} /></label>
               </div>
             </details>
-          </section>
+          </section>}
 
-          <button type="submit">Save changes</button>
+          {viewer ? null : <button type="submit">Save changes</button>}
         </form>
       ) : null}
     </main>

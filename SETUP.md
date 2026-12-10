@@ -79,6 +79,15 @@ npm run cli -- assess --brand your-brand --yes     # sentiment and claims, about
 npm run cli -- analyze --brand your-brand --yes    # written analysis and action list, about 40 cents
 ```
 
+To save reviewing every claim by hand, check them against the brand's own
+website. Reading the site is free; the check is previewed like everything else
+(about $2 for 350 claims):
+
+```
+npm run cli -- factcheck --brand your-brand
+npm run cli -- factcheck --brand your-brand --keep-pages --yes
+```
+
 ## 6. Read the results
 
 The dashboard tabs:
@@ -105,6 +114,10 @@ The dashboard tabs:
    - `SESSION_SECRET`: any long random text
    - `ANTHROPIC_API_KEY`: needed for Add a brand and Write analysis on the website
 4. Redeploy. The site refuses to open until the password and secret are set.
+
+To let someone else read one brand's reports, create a view-only link under
+Settings. It opens the report tabs for that brand only, with nothing editable,
+and can be turned off at any time.
 
 Audits themselves still run from your computer, so the other engine keys do not
 need to go into Vercel.

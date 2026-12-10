@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { listBrands, loadContext } from "../../../lib/data.js";
 import { query } from "../../../src/db.js";
+import { headers } from "next/headers";
 import { Header } from "../../ui.js";
 import { engines as ENGINES } from "../../../src/engines/index.js";
 
@@ -34,6 +35,9 @@ export default async function Settings({ params, searchParams }) {
     [brand.id],
   );
   const engineRows = Object.entries(ENGINES).filter(([id]) => id !== "mock").map(([id, e]) => ({ id, label: e.label, ...(used.find((u) => u.engine === id) ?? {}) }));
+  const links = await query(`SELECT id, token, label, created_at, revoked_at FROM share_links WHERE brand_id = $1 ORDER BY id DESC`, [brand.id]);
+  const h = await headers();
+  const origin = `${h.get("x-forwarded-proto") ?? "http"}://${h.get("x-forwarded-host") ?? h.get("host")}`;
   const topics = [...new Map(prompts.map((p) => [p.topic_id, { id: p.topic_id, name: p.topic }])).values()];
   const active = prompts.filter((p) => p.active);
   const retired = prompts.filter((p) => !p.active);
@@ -129,6 +133,40 @@ export default async function Settings({ params, searchParams }) {
             ))}
           </tbody>
         </table>
+      </section>
+
+      <section className="card">
+        <h2 id="share">View-only links</h2>
+        <p className="sub">
+          Anyone with a link can read this brand's report tabs without a password. They cannot see Settings, Business, other brands, or change anything.
+          Treat a link like a password: send it only to the person it is for, and turn it off when they no longer need it.
+        </p>
+        {links.length ? (
+          <table>
+            <thead><tr><th>For</th><th>Link</th><th>Created</th><th></th></tr></thead>
+            <tbody>
+              {links.map((l) => (
+                <tr key={l.id}>
+                  <td>{l.label}</td>
+                  <td>{l.revoked_at ? <span className="muted">Turned off {new Date(l.revoked_at).toISOString().slice(0, 10)}</span> : <input readOnly value={`${origin}/share/${l.token}`} style={{ width: "100%", minWidth: 280 }} />}</td>
+                  <td className="muted">{new Date(l.created_at).toISOString().slice(0, 10)}</td>
+                  <td>
+                    {l.revoked_at ? null : (
+                      <form method="post" action={`/api/brands/${brand.slug}/share`}>
+                        <input type="hidden" name="revoke" value={l.id} />
+                        <button type="submit">Turn off</button>
+                      </form>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : null}
+        <form method="post" action={`/api/brands/${brand.slug}/share`} className="filters" style={{ marginTop: 12, marginBottom: 0 }}>
+          <label>Who the link is for<input name="label" required maxLength={80} placeholder="Name or team" /></label>
+          <button type="submit">Create view-only link</button>
+        </form>
       </section>
 
       <section className="card">
