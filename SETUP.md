@@ -59,6 +59,15 @@ enter a name and website. The tool researches the brand (about $0.80, one to
 three minutes) and proposes competitors, topics, prompts and facts. Review,
 edit and approve. Nothing is asked of the engines until you start a run.
 
+If you were given a brand file instead, put it in the `brands` folder and import it:
+
+```
+npm run cli -- brand:import brands/<file>.json
+```
+
+Brand files stay on your computer: the `brands` folder is ignored by git, apart
+from `brands/example.json`, which shows the format.
+
 ## 5. Run an audit
 
 Every run shows its cost first and sends nothing until you add `--yes`.

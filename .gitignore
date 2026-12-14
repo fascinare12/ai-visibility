@@ -8,3 +8,7 @@ next-env.d.ts
 
 .vercel
 .env*
+
+# Brand files hold a brand's competitors, prompts and facts. Keep them out of the repo.
+brands/*
+!brands/example.json

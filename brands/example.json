@@ -1,0 +1,38 @@
+{
+  "slug": "example-co",
+  "name": "Example Co",
+  "website": "https://www.example.com/",
+  "facts": [
+    "Example Co is headquartered in Springfield."
+  ],
+  "notes": "Sample brand file showing the format. Replace every value with your own, or add a brand from the dashboard instead.",
+  "self": {
+    "aliases": ["Example Co", "Example Company"],
+    "domains": ["example.com"]
+  },
+  "competitors": [
+    {
+      "name": "Rival Inc",
+      "aliases": ["Rival Inc", "Rival"],
+      "domains": ["rival.example"]
+    }
+  ],
+  "reports": [
+    {
+      "slug": "baseline",
+      "name": "Baseline visibility",
+      "question": "When buyers ask about our category, do answer engines mention and cite Example Co?",
+      "country": "US",
+      "language": "en",
+      "topics": [
+        {
+          "name": "Choosing a supplier",
+          "prompts": [
+            { "text": "Which companies should I get quotes from for widgets?", "kind": "neutral", "tier": 1 },
+            { "text": "Who makes the most reliable widgets in North America?", "kind": "neutral", "tier": 1 }
+          ]
+        }
+      ]
+    }
+  ]
+}
