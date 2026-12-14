@@ -12,3 +12,6 @@ next-env.d.ts
 # Brand files hold a brand's competitors, prompts and facts. Keep them out of the repo.
 brands/*
 !brands/example.json
+
+# Private build log (names specific brands)
+MILESTONES.md
